@@ -21,6 +21,7 @@ android {
         versionName = "1.0.0"
 
         resValue("string", "app_name", "FileRevPulse $variantTitle")
+        buildConfigField("String", "VARIANT_TITLE", "\"$variantTitle\"")
         buildConfigField("String", "GDRIVE_CLIENT_ID", "\"$gdriveId\"")
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"$onedriveId\"")
         buildConfigField("String", "DROPBOX_CLIENT_ID", "\"$dropboxId\"")
@@ -75,5 +76,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }
