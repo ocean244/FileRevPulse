@@ -1,0 +1,1 @@
+-keep class com.ocean244.filerevpulse.** { *; }
