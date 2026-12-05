@@ -22,13 +22,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ocean244.filerevpulse.BuildConfig
+import com.ocean244.filerevpulse.cloud.CloudDeviceScanResult
 import com.ocean244.filerevpulse.cloud.CloudScanner
-import com.ocean244.filerevpulse.cloud.ScanSummary
 
 @Composable
 fun MainScreen(variantTitle: String = BuildConfig.VARIANT_TITLE, oauthCallbackUri: String? = null) {
     val context = LocalContext.current
-    var summary by remember { mutableStateOf<ScanSummary?>(null) }
+    var scanResult by remember { mutableStateOf<CloudDeviceScanResult?>(null) }
     var statusLine by remember(oauthCallbackUri) {
         mutableStateOf(
             if (!oauthCallbackUri.isNullOrBlank()) {
@@ -46,7 +46,7 @@ fun MainScreen(variantTitle: String = BuildConfig.VARIANT_TITLE, oauthCallbackUr
             onedriveClientId = BuildConfig.ONEDRIVE_CLIENT_ID,
             dropboxClientId = BuildConfig.DROPBOX_CLIENT_ID
         )
-        summary = res
+        scanResult = res
         statusLine = "${res.note}: ${res.mediaCount} plików (${res.localBytes} B)"
     }
 
@@ -74,7 +74,7 @@ fun MainScreen(variantTitle: String = BuildConfig.VARIANT_TITLE, oauthCallbackUr
             fontWeight = FontWeight.Bold
         )
         Text(text = statusLine)
-        summary?.let { s ->
+        scanResult?.let { s ->
             Text(text = "Pliki: ${s.mediaCount} | Rozmiar: ${s.localBytes} B | OAuth: ${s.oauthConfigured}")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
