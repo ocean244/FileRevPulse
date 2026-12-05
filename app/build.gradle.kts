@@ -6,13 +6,14 @@ plugins {
 val gdriveId = (project.findProperty("GDRIVE_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
 val onedriveId = (project.findProperty("ONEDRIVE_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
 val dropboxId = (project.findProperty("DROPBOX_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
+val flavorSuffix = (project.findProperty("FLAVOR_SUFFIX") as? String ?: "").replace("\"", "\\\"")
 
 android {
     namespace = "com.ocean244.filerevpulse"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.ocean244.filerevpulse"
+        applicationId = if (flavorSuffix.isNotEmpty()) "com.ocean244.filerevpulse.$flavorSuffix" else "com.ocean244.filerevpulse"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
@@ -24,6 +25,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Multi Android APKs
 
 on:
   push:
@@ -6,8 +6,21 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  build-matrix:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - name: core
+            suffix: ""
+            task: "assembleDebug assembleRelease"
+          - name: cloud-sync
+            suffix: "cloud"
+            task: "assembleDebug"
+          - name: edge-probe
+            suffix: "edge"
+            task: "assembleDebug"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,18 +31,60 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Provision Android SDK & Cmdline Tools reliably
+        env:
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            if [ -x "$SDK_DIR/cmdline-tools/bin/sdkmanager" ]; then
+              mv "$SDK_DIR/cmdline-tools/bin" "$SDK_DIR/cmdline-tools/latest"
+            else
+              TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+              curl -fsSL "$TOOLS_URL" -o /tmp/cmdlinetools.zip
+              unzip -q -o /tmp/cmdlinetools.zip -d /tmp/cmdlinetools_extract
+              if [ -d /tmp/cmdlinetools_extract/cmdline-tools ]; then
+                mv /tmp/cmdlinetools_extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+              else
+                mkdir -p "$SDK_DIR/cmdline-tools/latest"
+                mv /tmp/cmdlinetools_extract/* "$SDK_DIR/cmdline-tools/latest/"
+              fi
+            fi
+          fi
+          echo "sdk.dir=$SDK_DIR" > local.properties
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
+          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+          sdkmanager --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace --info
+      - name: Build APKs for variant ${{ matrix.variant.name }}
+        env:
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          set -euo pipefail
+          ./gradlew ${{ matrix.variant.task }} -PFLAVOR_SUFFIX="${{ matrix.variant.suffix }}" --no-daemon --stacktrace
 
-      - name: Upload APK artifact
+      - name: Stage built APKs with variant prefix
+        run: |
+          set -euo pipefail
+          mkdir -p staged_apks
+          idx=0
+          while IFS= read -r apk; do
+            idx=$((idx + 1))
+            btype="$(basename "$(dirname "$apk")")"
+            cp -f "$apk" "staged_apks/FileRevPulse-${{ matrix.variant.name }}-${btype}-${idx}.apk"
+          done < <(find app/build/outputs/apk -type f -name "*.apk" | sort)
+          ls -lh staged_apks
+
+      - name: Upload APK artifact bundle
         uses: actions/upload-artifact@v4
         with:
-          name: FileRevPulse-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: FileRevPulse-apks-${{ matrix.variant.name }}
+          path: staged_apks/*.apk
           if-no-files-found: error
