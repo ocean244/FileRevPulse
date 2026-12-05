@@ -2,9 +2,16 @@ package com.ocean244.filerevpulse.cloud
 
 import android.content.Context
 import android.provider.MediaStore
+import com.ocean244.filerevpulse.data.CategoryBreakdown
+import com.ocean244.filerevpulse.data.ScanSource
+import com.ocean244.filerevpulse.data.ScanSummary
+import com.ocean244.filerevpulse.data.ScannedEntry
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Base64
 
-data class ScanSummary(
+data class CloudDeviceScanResult(
     val mediaCount: Int,
     val localBytes: Long,
     val oauthConfigured: Boolean,
@@ -12,7 +19,18 @@ data class ScanSummary(
 )
 
 object CloudScanner {
-    fun scanDevice(context: Context, gdriveClientId: String, onedriveClientId: String, dropboxClientId: String): ScanSummary {
+    fun pkceChallenge(codeVerifier: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(codeVerifier.toByteArray(StandardCharsets.US_ASCII))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    fun scanDevice(
+        context: Context,
+        gdriveClientId: String,
+        onedriveClientId: String,
+        dropboxClientId: String
+    ): CloudDeviceScanResult {
         var count = 0
         var bytes = 0L
         val projection = arrayOf(
@@ -20,34 +38,24 @@ object CloudScanner {
             MediaStore.Files.FileColumns.SIZE,
             MediaStore.Files.FileColumns.DATA
         )
-        val uri = MediaStore.Files.getContentUri("external")
-        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+        context.contentResolver.query(
+            MediaStore.Files.getContentUri("external"),
+            projection,
+            null,
+            null,
+            null
+        )?.use { cursor ->
             val sizeIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
-            val dataIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
             while (cursor.moveToNext()) {
-                val path = if (dataIdx >= 0) cursor.getString(dataIdx) else null
-                if (!path.isNullOrBlank()) {
-                    val f = File(path)
-                    if (f.exists() && f.isFile) {
-                        count += 1
-                        bytes += f.length()
-                    } else if (sizeIdx >= 0) {
-                        count += 1
-                        bytes += cursor.getLong(sizeIdx).coerceAtLeast(0L)
-                    }
-                } else if (sizeIdx >= 0) {
-                    count += 1
+                count++
+                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
                     bytes += cursor.getLong(sizeIdx).coerceAtLeast(0L)
                 }
             }
         }
         val oauthConfigured = gdriveClientId.isNotBlank() || onedriveClientId.isNotBlank() || dropboxClientId.isNotBlank()
-        val note = if (oauthConfigured) {
-            "Skaner lokalny i konfiguracja OAuth aktywne"
-        } else {
-            "Skaner lokalny aktywny (klucze OAuth nieustawione)"
-        }
-        return ScanSummary(
+        val note = if (oauthConfigured) "OAuth client IDs configured" else "Local MediaStore scan only"
+        return CloudDeviceScanResult(
             mediaCount = count,
             localBytes = bytes,
             oauthConfigured = oauthConfigured,
@@ -62,25 +70,60 @@ object CloudScanner {
         bytes: Long,
         quota: Long,
         entries: List<ScannedEntry>
-    ): DetailedScanSummary {
-        val nonFiles = entries.filter { !it.isDirectory }
-        val hashed = nonFiles.filter { !it.contentHash.isNullOrBlank() }.groupBy { it.contentHash!! }
-        val dupItems = hashed.values.filter { it.size > 1 }.flatten()
+    ): ScanSummary {
+        val nonEmptyFiles = entries.filter { !it.isDirectory && it.sizeBytes > 0L }
+        val dupHashes = nonEmptyFiles
+            .mapNotNull { it.contentHash?.takeIf { h -> h.isNotBlank() } }
+            .groupingBy { it }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+
+        val updatedEntries = entries.map { entry ->
+            val isDup = !entry.isDirectory &&
+                entry.sizeBytes > 0L &&
+                !entry.contentHash.isNullOrBlank() &&
+                entry.contentHash in dupHashes
+            entry.copy(isDuplicate = isDup)
+        }
+
+        val dupItems = updatedEntries.filter { it.isDuplicate }
         val dupBytes = dupItems.sumOf { it.sizeBytes }
-        val hiddenCount = entries.count { it.isHidden }
-        val emptyFiles = nonFiles.count { it.sizeBytes == 0L }
-        val emptyFolders = entries.count { it.isDirectory && it.sizeBytes == 0L }
+        val hiddenCount = updatedEntries.count { it.isHidden }
+        val emptyFiles = updatedEntries.count { !it.isDirectory && it.sizeBytes == 0L }
+        val emptyFolders = updatedEntries.count { it.isDirectory && it.sizeBytes == 0L }
         val cutoff = System.currentTimeMillis() - (365L * 24L * 3600L * 1000L)
-        val olderThanYear = nonFiles.count { it.modifiedMs > 0L && it.modifiedMs < cutoff }
-        val breakdowns = entries.groupBy { it.mimeOrGroup }
-            .map { (k, list) ->
-                val total = list.sumOf { it.sizeBytes }
-                CategoryBreakdown(k, list.size, total)
+        val olderThanYear = updatedEntries.count { !it.isDirectory && it.modifiedMs > 0L && it.modifiedMs < cutoff }
+
+        val totalBreakdownBytes = updatedEntries.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        val palette = listOf(0xFF4CAF50L, 0xFF2196F3L, 0xFFFF9800L, 0xFF9C27B0L, 0xFF00BCD4L, 0xFFE91E63L)
+        val breakdowns = updatedEntries
+            .groupBy { it.mimeOrGroup }
+            .entries
+            .mapIndexed { idx, (group, list) ->
+                val catBytes = list.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                val pct = if (totalBreakdownBytes > 0L) {
+                    val rawPct = (catBytes * 100.0) / totalBreakdownBytes.toDouble()
+                    "%.1f%%".format(java.util.Locale.US, rawPct)
+                } else {
+                    "0.0%"
+                }
+                CategoryBreakdown(
+                    label = group,
+                    sizeBytes = catBytes,
+                    percentLabel = pct,
+                    colorHex = palette[idx % palette.size]
+                )
             }
-            .sortedByDescending { it.bytes }
-        val topTen = nonFiles.sortedByDescending { it.sizeBytes }.take(10).map { it.name to it.sizeBytes }
+            .sortedByDescending { it.sizeBytes }
+
+        val topTen = nonEmptyFiles
+            .sortedByDescending { it.sizeBytes }
+            .take(10)
+            .map { it.name to it.sizeBytes }
+
         val label = "${files + folders} files & folders scanned"
-        return DetailedScanSummary(
+        return ScanSummary(
             source = source,
             totalFiles = files,
             totalFolders = folders,
@@ -95,7 +138,7 @@ object CloudScanner {
             olderThanOneYearCount = olderThanYear,
             breakdowns = breakdowns,
             topTen = topTen,
-            entries = entries
+            entries = updatedEntries
         )
     }
 }
