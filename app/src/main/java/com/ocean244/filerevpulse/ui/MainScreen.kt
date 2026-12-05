@@ -1,10 +1,12 @@
 package com.ocean244.filerevpulse.ui
 
-import android.app.Activity
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -17,25 +19,47 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.Scope
 import com.ocean244.filerevpulse.BuildConfig
+import com.ocean244.filerevpulse.cloud.CloudScanner
+import com.ocean244.filerevpulse.cloud.ScanSummary
 
 @Composable
-fun MainScreen(variantTitle: String = "Core") {
+fun MainScreen(variantTitle: String = BuildConfig.VARIANT_TITLE, oauthCallbackUri: String? = null) {
     val context = LocalContext.current
-    var statusText by remember { mutableStateOf("FileRevPulse [$variantTitle] gotowy") }
+    var summary by remember { mutableStateOf<ScanSummary?>(null) }
+    var statusLine by remember(oauthCallbackUri) {
+        mutableStateOf(
+            if (!oauthCallbackUri.isNullOrBlank()) {
+                "Odebrano zwrot OAuth: $oauthCallbackUri"
+            } else {
+                "Gotowy do skanowania"
+            }
+        )
+    }
 
-    val authLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        statusText = if (result.resultCode == Activity.RESULT_OK) {
-            "Autoryzacja zakończona sukcesem"
-        } else {
-            "Autoryzacja anulowana lub nieukończona"
-        }
+    fun runScan() {
+        val res = CloudScanner.scanDevice(
+            context = context,
+            gdriveClientId = BuildConfig.GDRIVE_CLIENT_ID,
+            onedriveClientId = BuildConfig.ONEDRIVE_CLIENT_ID,
+            dropboxClientId = BuildConfig.DROPBOX_CLIENT_ID
+        )
+        summary = res
+        statusLine = "${res.note}: ${res.mediaCount} plików (${res.localBytes} B)"
+    }
+
+    val multiPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        runScan()
+    }
+
+    val singlePermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        runScan()
     }
 
     Column(
@@ -45,37 +69,33 @@ fun MainScreen(variantTitle: String = "Core") {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "FileRevPulse — $variantTitle",
-            style = MaterialTheme.typography.headlineSmall
+            text = "FileRevPulse $variantTitle",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
         )
-        Text(text = statusText)
-        Button(onClick = {
-            val clientId = BuildConfig.GDRIVE_CLIENT_ID
-            if (clientId.isBlank()) {
-                statusText = "Tryb lokalny (brak GDRIVE_CLIENT_ID)"
-            } else {
-                val request = AuthorizationRequest.builder()
-                    .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.readonly")))
-                    .requestOfflineAccess(clientId)
-                    .build()
-                Identity.getAuthorizationClient(context)
-                    .authorize(request)
-                    .addOnSuccessListener { authResult ->
-                        val pendingIntent = authResult.pendingIntent
-                        if (pendingIntent != null) {
-                            authLauncher.launch(
-                                androidx.activity.result.IntentSenderRequest.Builder(pendingIntent.intentSender).build()
-                            )
-                        } else {
-                            statusText = "Token uzyskany bezpośrednio"
-                        }
-                    }
-                    .addOnFailureListener { err ->
-                        statusText = "Błąd autoryzacji: ${err.localizedMessage ?: "nieznany"}"
-                    }
+        Text(text = statusLine)
+        summary?.let { s ->
+            Text(text = "Pliki: ${s.mediaCount} | Rozmiar: ${s.localBytes} B | OAuth: ${s.oauthConfigured}")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    multiPermLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_MEDIA_IMAGES,
+                            Manifest.permission.READ_MEDIA_VIDEO,
+                            Manifest.permission.READ_MEDIA_AUDIO
+                        )
+                    )
+                } else {
+                    singlePermLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                }
+            }) {
+                Text(text = "Skanuj")
             }
-        }) {
-            Text(text = "Sprawdź autoryzację")
+            Button(onClick = { runScan() }) {
+                Text(text = "Odśwież")
+            }
         }
     }
 }
