@@ -54,4 +54,48 @@ object CloudScanner {
             note = note
         )
     }
+
+    fun buildSummary(
+        source: ScanSource,
+        files: Int,
+        folders: Int,
+        bytes: Long,
+        quota: Long,
+        entries: List<ScannedEntry>
+    ): DetailedScanSummary {
+        val nonFiles = entries.filter { !it.isDirectory }
+        val hashed = nonFiles.filter { !it.contentHash.isNullOrBlank() }.groupBy { it.contentHash!! }
+        val dupItems = hashed.values.filter { it.size > 1 }.flatten()
+        val dupBytes = dupItems.sumOf { it.sizeBytes }
+        val hiddenCount = entries.count { it.isHidden }
+        val emptyFiles = nonFiles.count { it.sizeBytes == 0L }
+        val emptyFolders = entries.count { it.isDirectory && it.sizeBytes == 0L }
+        val cutoff = System.currentTimeMillis() - (365L * 24L * 3600L * 1000L)
+        val olderThanYear = nonFiles.count { it.modifiedMs > 0L && it.modifiedMs < cutoff }
+        val breakdowns = entries.groupBy { it.mimeOrGroup }
+            .map { (k, list) ->
+                val total = list.sumOf { it.sizeBytes }
+                CategoryBreakdown(k, list.size, total)
+            }
+            .sortedByDescending { it.bytes }
+        val topTen = nonFiles.sortedByDescending { it.sizeBytes }.take(10).map { it.name to it.sizeBytes }
+        val label = "${files + folders} files & folders scanned"
+        return DetailedScanSummary(
+            source = source,
+            totalFiles = files,
+            totalFolders = folders,
+            scannedBytes = bytes,
+            quotaBytes = quota,
+            lastScanLabel = label,
+            duplicatesCount = dupItems.size,
+            duplicatesBytes = dupBytes,
+            hiddenCount = hiddenCount,
+            emptyFilesCount = emptyFiles,
+            emptyFoldersCount = emptyFolders,
+            olderThanOneYearCount = olderThanYear,
+            breakdowns = breakdowns,
+            topTen = topTen,
+            entries = entries
+        )
+    }
 }
