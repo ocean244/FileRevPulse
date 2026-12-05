@@ -31,30 +31,24 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Provision Android SDK (no legacy tools package)
+      - name: Provision Android SDK cleanly
         env:
-          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /opt/android-sdk
+          ANDROID_HOME: /opt/android-sdk
         run: |
           set -euo pipefail
-          SDK_DIR="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDK_DIR="/opt/android-sdk"
           mkdir -p "$SDK_DIR/cmdline-tools"
-          if [ ! -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            if [ -x "$SDK_DIR/cmdline-tools/bin/sdkmanager" ]; then
-              mv "$SDK_DIR/cmdline-tools/bin" "$SDK_DIR/cmdline-tools/latest"
-            else
-              TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
-              curl -fsSL "$TOOLS_URL" -o /tmp/cmdlinetools.zip
-              unzip -q -o /tmp/cmdlinetools.zip -d /tmp/cmdlinetools_extract
-              if [ -d /tmp/cmdlinetools_extract/cmdline-tools ]; then
-                mv /tmp/cmdlinetools_extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
-              else
-                mkdir -p "$SDK_DIR/cmdline-tools/latest"
-                mv /tmp/cmdlinetools_extract/* "$SDK_DIR/cmdline-tools/latest/"
-              fi
-            fi
+          TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          curl -fsSL "$TOOLS_URL" -o /tmp/cmdlinetools.zip
+          unzip -q -o /tmp/cmdlinetools.zip -d /tmp/cmdlinetools_extract
+          if [ -d /tmp/cmdlinetools_extract/cmdline-tools ]; then
+            mv /tmp/cmdlinetools_extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+          else
+            mkdir -p "$SDK_DIR/cmdline-tools/latest"
+            mv /tmp/cmdlinetools_extract/* "$SDK_DIR/cmdline-tools/latest/"
           fi
-          echo "sdk.dir=$SDK_DIR" > local.properties
+          printf 'sdk.dir=%s\n' "$SDK_DIR" > local.properties
           export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
           yes | sdkmanager --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
           sdkmanager --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
@@ -64,8 +58,8 @@ jobs:
 
       - name: Build Debug & Release APKs for ${{ matrix.variant.name }}
         env:
-          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /opt/android-sdk
+          ANDROID_HOME: /opt/android-sdk
         run: |
           set -euo pipefail
           ./gradlew assembleDebug assembleRelease \

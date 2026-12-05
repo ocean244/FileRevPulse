@@ -1,1 +1,4 @@
--keep class com.ocean244.filerevpulse.** { *; }
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @androidx.compose.runtime.Composable <methods>;
+}
