@@ -15,7 +15,11 @@ object CloudScanner {
     fun scanDevice(context: Context, gdriveClientId: String, onedriveClientId: String, dropboxClientId: String): ScanSummary {
         var count = 0
         var bytes = 0L
-        val projection = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.SIZE, MediaStore.Files.FileColumns.DATA)
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.Files.FileColumns.DATA
+        )
         val uri = MediaStore.Files.getContentUri("external")
         context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
             val sizeIdx = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
