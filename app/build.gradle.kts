@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val gdriveId = (project.findProperty("GDRIVE_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
+val onedriveId = (project.findProperty("ONEDRIVE_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
+val dropboxId = (project.findProperty("DROPBOX_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
+
 android {
     namespace = "com.ocean244.filerevpulse"
     compileSdk = 34
@@ -14,9 +18,9 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        buildConfigField("String", "GDRIVE_CLIENT_ID", "\"${project.findProperty("GDRIVE_CLIENT_ID") ?: ""}\"")
-        buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${project.findProperty("ONEDRIVE_CLIENT_ID") ?: ""}\"")
-        buildConfigField("String", "DROPBOX_CLIENT_ID", "\"${project.findProperty("DROPBOX_CLIENT_ID") ?: ""}\"")
+        buildConfigField("String", "GDRIVE_CLIENT_ID", "\"$gdriveId\"")
+        buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"$onedriveId\"")
+        buildConfigField("String", "DROPBOX_CLIENT_ID", "\"$dropboxId\"")
     }
 
     buildTypes {
@@ -45,6 +49,12 @@ android {
 
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
     }
 }
 
