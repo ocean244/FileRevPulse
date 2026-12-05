@@ -7,6 +7,7 @@ val gdriveId = (project.findProperty("GDRIVE_CLIENT_ID") as? String ?: "").repla
 val onedriveId = (project.findProperty("ONEDRIVE_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
 val dropboxId = (project.findProperty("DROPBOX_CLIENT_ID") as? String ?: "").replace("\"", "\\\"")
 val flavorSuffix = (project.findProperty("FLAVOR_SUFFIX") as? String ?: "").replace("\"", "\\\"")
+val variantTitle = (project.findProperty("VARIANT_TITLE") as? String ?: "Core").replace("\"", "\\\"")
 
 android {
     namespace = "com.ocean244.filerevpulse"
@@ -19,6 +20,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
+        resValue("string", "app_name", "FileRevPulse $variantTitle")
         buildConfigField("String", "GDRIVE_CLIENT_ID", "\"$gdriveId\"")
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"$onedriveId\"")
         buildConfigField("String", "DROPBOX_CLIENT_ID", "\"$dropboxId\"")
@@ -49,6 +51,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     composeOptions {

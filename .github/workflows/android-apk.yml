@@ -13,14 +13,14 @@ jobs:
       matrix:
         variant:
           - name: core
+            title: Core
             suffix: ""
-            task: "assembleDebug assembleRelease"
-          - name: cloud-sync
+          - name: cloud
+            title: Cloud
             suffix: "cloud"
-            task: "assembleDebug"
-          - name: edge-probe
+          - name: edge
+            title: Edge
             suffix: "edge"
-            task: "assembleDebug"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Provision Android SDK & Cmdline Tools reliably
+      - name: Provision Android SDK (no legacy tools package)
         env:
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
           ANDROID_HOME: /usr/local/lib/android/sdk
@@ -62,27 +62,30 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build APKs for variant ${{ matrix.variant.name }}
+      - name: Build Debug & Release APKs for ${{ matrix.variant.name }}
         env:
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           set -euo pipefail
-          ./gradlew ${{ matrix.variant.task }} -PFLAVOR_SUFFIX="${{ matrix.variant.suffix }}" --no-daemon --stacktrace
+          ./gradlew assembleDebug assembleRelease \
+            -PFLAVOR_SUFFIX="${{ matrix.variant.suffix }}" \
+            -PVARIANT_TITLE="${{ matrix.variant.title }}" \
+            --no-daemon --stacktrace
 
-      - name: Stage built APKs with variant prefix
+      - name: Collect APKs with deterministic names
         run: |
           set -euo pipefail
+          rm -rf staged_apks
           mkdir -p staged_apks
-          idx=0
           while IFS= read -r apk; do
-            idx=$((idx + 1))
             btype="$(basename "$(dirname "$apk")")"
-            cp -f "$apk" "staged_apks/FileRevPulse-${{ matrix.variant.name }}-${btype}-${idx}.apk"
+            base="$(basename "$apk" .apk)"
+            cp -f "$apk" "staged_apks/FileRevPulse-${{ matrix.variant.name }}-${btype}-${base}.apk"
           done < <(find app/build/outputs/apk -type f -name "*.apk" | sort)
           ls -lh staged_apks
 
-      - name: Upload APK artifact bundle
+      - name: Upload APK bundle for ${{ matrix.variant.name }}
         uses: actions/upload-artifact@v4
         with:
           name: FileRevPulse-apks-${{ matrix.variant.name }}
